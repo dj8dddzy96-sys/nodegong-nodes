@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import base64, glob, json, os, re, socket, ssl, subprocess, sys, time, urllib.parse, urllib.request
+import base64, datetime, glob, json, os, re, socket, ssl, subprocess, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -23,6 +23,13 @@ def gh_urls(repo, br, path):
             'https://gh-proxy.com/' + raw,
             'https://fastly.jsdelivr.net/gh/%s@%s/%s' % (repo, br, path)]
 
+_D0 = datetime.date.today()
+_DYN = []
+for _k in range(3):
+    _d = _D0 - datetime.timedelta(days=_k)
+    _DYN.append(('flc%d' % _k, ['https://node.freeclashnode.com/uploads/%s/%s/0-%s.txt' % (
+        _d.strftime('%Y'), _d.strftime('%m'), _d.strftime('%Y%m%d'))]))
+
 SOURCES = [
     ('pawdroid', gh_urls('Pawdroid/Free-servers', 'main', 'sub')),
     ('ripao', gh_urls('ripaojiedian/freenode', 'main', 'sub')),
@@ -43,10 +50,12 @@ SOURCES = [
 ]
 SB = os.environ.get('SB_BIN') or None
 if not SB:
-    for c in glob.glob(WORK + '/_sb2/**/sing-box.exe', recursive=True) + glob.glob(WORK + '/_sb/**/sing-box.exe', recursive=True):
+    for c in glob.glob(WORK + '/_sb2/*/sing-box.exe') + glob.glob(WORK + '/_sb/*/sing-box.exe'):
         SB = c
         break
 UA = {'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Karing/1.2.26'}
+
+SOURCES = _DYN + SOURCES
 
 def fetch_any(urls):
     last = ''
@@ -63,16 +72,117 @@ def fetch_any(urls):
     raise RuntimeError(last or 'FAIL')
 
 def unb64(t):
+    if '://' in t:
+        return t
     s = ''.join(t.split())
-    if '://' in s:
-        return s
     pad = '=' * (-len(s) % 4)
     try:
         return base64.b64decode(s + pad).decode('utf-8', 'replace')
     except Exception:
         return s
 
-LINK_RE = re.compile(r'(?:vless|vmess|trojan|ss|hysteria2|hy2)://[^\s\'"<>\\]+')
+LINK_RE = re.compile(r'(?:hysteria2|hy2|vless|vmess|trojan|ss)://[^\s\'"<>\\]+')
+
+def b64d(t):
+    s = ''.join(t.split())
+    s += '=' * (-len(s) % 4)
+    try:
+        return base64.urlsafe_b64decode(s).decode('utf-8', 'replace')
+    except Exception:
+        try:
+            return base64.b64decode(s).decode('utf-8', 'replace')
+        except Exception:
+            return ''
+
+def _stream_params(n, q):
+    g = lambda k, d='': (q.get(k) or [d])[0]
+    n['sni'] = g('sni') or g('peer') or n['host']
+    n['fp'] = g('fp') or 'chrome'
+    n['net'] = (g('type') or g('net') or 'tcp').lower()
+    n['path'] = g('path') or g('serviceName') or '/'
+    n['host_hdr'] = g('host') or ''
+    n['pbk'] = g('pbk')
+    n['sid'] = g('sid')
+    return n
+
+def parse_vmess(link):
+    try:
+        body = link.split('://', 1)[1]
+        tag = ''
+        if '#' in body:
+            body, tag = body.split('#', 1)
+        j = json.loads(unb64(body.split('?', 1)[0]))
+        host = (j.get('add') or '').strip()
+        uid = (j.get('id') or '').strip()
+        if not host or not uid:
+            return None
+        port = int(str(j.get('port') or 443).strip() or 443)
+        net = (j.get('net') or 'tcp').lower()
+        tls = (j.get('tls') or '').lower()
+        return {'link': link, 'proto': 'vmess', 'uuid': uid,
+                'aid': int(str(j.get('aid') or 0).strip() or 0),
+                'scy': ((j.get('scy') or 'auto').lower()
+                        if (j.get('scy') or 'auto').lower() in VMESS_SCY else 'auto'),
+                'host': host, 'port': port,
+                'security': 'tls' if tls in ('tls', 'reality') else 'none',
+                'net': net, 'sni': (j.get('sni') or j.get('host') or host),
+                'fp': (j.get('fp') or 'chrome'), 'path': (j.get('path') or '/'),
+                'host_hdr': (j.get('host') or ''), 'flow': '',
+                'pbk': '', 'sid': '', 'tag': urllib.parse.unquote(tag)}
+    except Exception:
+        return None
+
+def parse_trojan(link):
+    try:
+        u = urllib.parse.urlsplit(link)
+        q = urllib.parse.parse_qs(u.query)
+        host = u.hostname or ''
+        pw = urllib.parse.unquote(u.username or '')
+        if not host or not pw:
+            return None
+        n = {'link': link, 'proto': 'trojan', 'pw': pw, 'uuid': '',
+             'host': host, 'port': int(u.port or 443), 'flow': '',
+             'security': ((q.get('security') or ['tls'])[0] or 'tls').lower(),
+             'tag': urllib.parse.unquote(u.fragment or '')}
+        return _stream_params(n, q)
+    except Exception:
+        return None
+
+SS_METHODS = frozenset(('none', 'plain', 'aes-128-gcm', 'aes-256-gcm',
+                         'chacha20-poly1305', 'chacha20-ietf-poly1305'))
+VMESS_SCY = frozenset(('auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero'))
+
+def parse_ss(link):
+    try:
+        body = link.split('://', 1)[1]
+        tag = ''
+        if '#' in body:
+            body, tag = body.split('#', 1)
+        body = body.split('?', 1)[0]
+        if '@' in body:
+            userinfo, hp = body.rsplit('@', 1)
+            ui = userinfo if ':' in urllib.parse.unquote(userinfo) else b64d(userinfo)
+            host, port = hp.rsplit(':', 1)
+        else:
+            dec = b64d(body)
+            if '@' not in dec:
+                return None
+            ui, hp = dec.rsplit('@', 1)
+            host, port = hp.rsplit(':', 1)
+        ui = urllib.parse.unquote(ui)
+        if ':' not in ui:
+            return None
+        method, pw = ui.split(':', 1)
+        method = method.strip().lower()
+        if method not in SS_METHODS:
+            return None
+        return {'link': link, 'proto': 'ss', 'method': method,
+                'pw': pw, 'uuid': '', 'host': host, 'port': int(port),
+                'security': 'none', 'net': 'raw', 'sni': host, 'fp': '',
+                'path': '/', 'host_hdr': '', 'flow': '', 'pbk': '', 'sid': '',
+                'tag': urllib.parse.unquote(tag)}
+    except Exception:
+        return None
 
 def parse_vless(link):
     try:
@@ -84,7 +194,7 @@ def parse_vless(link):
         uid = urllib.parse.unquote(u.username or '')
         if not uid or not host:
             return None
-        return {'link': link, 'uuid': uid, 'host': host, 'port': int(port),
+        return {'link': link, 'proto': 'vless', 'uuid': uid, 'host': host, 'port': int(port),
                 'sni': g('sni') or g('peer') or host, 'fp': g('fp') or 'chrome',
                 'net': (g('type') or 'tcp').lower(), 'path': g('path') or '/',
                 'host_hdr': g('host') or '', 'flow': g('flow') or '',
@@ -95,7 +205,9 @@ def parse_vless(link):
         return None
 
 def dedupe_key(n):
-    return '%s@%s:%d?%s' % (n['uuid'], n['host'].lower(), n['port'], n['sni'].lower())
+    ident = n.get('uuid') or n.get('pw') or ''
+    return '%s:%s@%s:%d?%s' % (n.get('proto', 'vless'), ident, n['host'].lower(), n['port'],
+                               (n.get('sni') or '').lower())
 
 def tcp_tls(n, timeout=4.0):
     t0 = time.time()
@@ -103,6 +215,10 @@ def tcp_tls(n, timeout=4.0):
         s = socket.create_connection((n['host'], n['port']), timeout=timeout)
     except Exception:
         return None
+    if (n.get('security') or 'tls') not in ('tls', 'reality'):
+        try: s.close()
+        except Exception: pass
+        return int((time.time() - t0) * 1000)
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
@@ -115,6 +231,27 @@ def tcp_tls(n, timeout=4.0):
         try: s.close()
         except Exception: pass
         return None
+
+def make_out(n, st, tag):
+    pr = n.get('proto', 'vless')
+    if pr == 'vmess':
+        return {'tag': tag, 'protocol': 'vmess', 'settings': {'vnext': [{
+            'address': n['host'], 'port': n['port'],
+            'users': [{'id': n['uuid'], 'alterId': n.get('aid', 0),
+                       'security': n.get('scy') or 'auto'}]}]},
+            'streamSettings': st}
+    if pr == 'trojan':
+        return {'tag': tag, 'protocol': 'trojan', 'settings': {'servers': [{
+            'address': n['host'], 'port': n['port'], 'password': n['pw']}]},
+            'streamSettings': st}
+    if pr == 'ss':
+        return {'tag': tag, 'protocol': 'shadowsocks', 'settings': {'servers': [{
+            'address': n['host'], 'port': n['port'],
+            'method': n['method'], 'password': n['pw']}]}}
+    return {'tag': tag, 'protocol': 'vless', 'settings': {'vnext': [{
+        'address': n['host'], 'port': n['port'],
+        'users': [{'id': n['uuid'], 'encryption': 'none', 'flow': n.get('flow', '')}]}]},
+        'streamSettings': st}
 
 def build_cfg(nodes, base=23000):
     inb, outb, rules = [], [], []
@@ -129,14 +266,13 @@ def build_cfg(nodes, base=23000):
             else:
                 st['realitySettings'] = {'serverName': n['sni'], 'fingerprint': n['fp'],
                                          'publicKey': n['pbk'], 'shortId': n['sid'], 'spiderX': '/'}
+        if n['net'] == 'httpupgrade':
+            st['httpupgradeSettings'] = {'path': n['path'], 'host': n['host_hdr'] or n['sni']}
         if n['net'] == 'ws':
             st['wsSettings'] = {'path': n['path'], 'headers': {'Host': n['host_hdr'] or n['sni']}}
         elif n['net'] == 'grpc':
             st['grpcSettings'] = {'serviceName': n['path'].lstrip('/')}
-        outb.append({'tag': ot, 'protocol': 'vless', 'settings': {'vnext': [{
-            'address': n['host'], 'port': n['port'],
-            'users': [{'id': n['uuid'], 'encryption': 'none', 'flow': n['flow']}]}]},
-            'streamSettings': st})
+        outb.append(make_out(n, st, ot))
         rules.append({'type': 'field', 'inboundTag': [it], 'outboundTag': ot})
     outb.append({'tag': 'block', 'protocol': 'blackhole'})
     return {'log': {'loglevel': 'error'}, 'inbounds': inb, 'outbounds': outb,
@@ -250,10 +386,13 @@ def main():
                     seen2.add(h['key'])
                     pool2.append(h)
                 continue
-            if not l.lower().startswith('vless://'):
+            pr = l.split('://', 1)[0].lower()
+            fn = {'vless': parse_vless, 'vmess': parse_vmess,
+                  'trojan': parse_trojan, 'ss': parse_ss}.get(pr)
+            if not fn:
                 continue
-            stats['vless'] += 1
-            n = parse_vless(l)
+            stats[pr] = stats.get(pr, 0) + 1
+            n = fn(l)
             if not n:
                 continue
             k = dedupe_key(n)
@@ -264,7 +403,8 @@ def main():
     stats['uniq'] = len(pool)
     print('sources', stats['sources'])
     print('mirror', stats['mirror'])
-    print('total', stats['total_links'], 'vless', stats['vless'], 'uniq', len(pool))
+    print('total', stats['total_links'], 'vless', stats.get('vless', 0), 'vmess', stats.get('vmess', 0),
+          'trojan', stats.get('trojan', 0), 'ss', stats.get('ss', 0), 'uniq', len(pool))
 
     with ThreadPoolExecutor(max_workers=40) as ex:
         res = list(ex.map(lambda n: (n, tcp_tls(n)), pool))
@@ -279,12 +419,26 @@ def main():
     if not alive or not XRAY:
         print('STOP: alive=%d xray=%s' % (len(alive), XRAY)); return
 
-    alive.sort(key=lambda n: n['tls_ms'])
+    def _score(n):
+        s = 0
+        if n['port'] in (443, 8443, 2053, 2083, 2087, 2096):
+            s -= 100
+        if n.get('security') in ('tls', 'reality'):
+            s -= 60
+        s += {'vless': 0, 'ss': 10, 'trojan': 15, 'vmess': 25}.get(n.get('proto'), 40)
+        return s
+    alive = [n for n in alive
+             if not (n['port'] == 80 and n.get('security') not in ('tls', 'reality'))]
+    alive.sort(key=lambda n: (_score(n), n['tls_ms']))
+    print('after-quality', len(alive))
     def _ok(n):
+        if n.get('proto') == 'ss':
+            n['net'] = 'raw'
+            return bool(n.get('method') and n.get('pw'))
         net = (n['net'] or 'tcp').lower()
         if net in ('tcp', ''):
             net = 'raw'
-        if net not in ('raw', 'ws', 'grpc'):
+        if net not in ('raw', 'ws', 'grpc', 'httpupgrade'):
             return False
         if n['security'] == 'reality' and (net != 'raw' or not n['pbk']):
             return False
@@ -292,12 +446,13 @@ def main():
         return True
     alive = [n for n in alive if _ok(n)]
     print('testable', len(alive))
-    alive = alive[:140]
+    alive = alive[:200]
     cfg = build_cfg(alive)
     with open(OUT_CFG, 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
+    xlog = open(OUT_CFG + '.err.log', 'w', encoding='utf-8', errors='replace')
     p = subprocess.Popen([XRAY, 'run', '-c', OUT_CFG],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.DEVNULL, stderr=xlog)
     try:
         ready = False
         for _ in range(200):
@@ -307,7 +462,12 @@ def main():
             except Exception:
                 time.sleep(0.25)
         if not ready:
-            print('XRAY NOT READY'); return
+            xlog.flush()
+            try:
+                tail = open(OUT_CFG + '.err.log', encoding='utf-8', errors='replace').read()[-800:]
+            except Exception:
+                tail = ''
+            print('XRAY NOT READY', tail.replace(chr(10), ' | ')[:800]); return
         time.sleep(0.8)
         with ThreadPoolExecutor(max_workers=40) as ex:
             lat = list(ex.map(lambda i: http204(23000 + i), range(len(alive))))
@@ -386,4 +546,5 @@ def main():
         json.dump(rep, f, ensure_ascii=False, indent=1)
     print('WROTE', OUT_SUB, os.path.getsize(OUT_SUB), '|', OUT_PLAIN, os.path.getsize(OUT_PLAIN), '|', OUT_REP)
 
-main()
+if __name__ == '__main__':
+    main()
