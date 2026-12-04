@@ -36,16 +36,9 @@ SOURCES = [
     ('nomorewalls', gh_urls('peasoft/NoMoreWalls', 'master', 'list.txt')),
     ('ermaozi', gh_urls('ermaozi01/free_clash_vpn', 'main', 'subscribe/v2ray.txt')),
     ('pmsub', ['https://sub.pmsub.me/base64']),
-    ('yebekhe', gh_urls('yebekhe/TelegramV2rayCollector', 'main', 'sub/mix')),
-    ('epodonios', gh_urls('Epodonios/v2ray-configs', 'main', 'All_Configs_Sub.txt')),
     ('aliilapro', gh_urls('ALIILAPRO/v2rayNG-Config', 'main', 'server.txt')),
     ('mahdibland', gh_urls('mahdibland/V2RayAggregator', 'master', 'Eternity.txt')),
-    ('barryfar', gh_urls('barry-far/V2ray-Configs', 'main', 'All_Configs_Sub.txt')),
-    ('soroush', gh_urls('soroushmirzaei/telegram-configs-collector', 'main', 'protocols/vless')),
     ('mhditaheri', gh_urls('MhdiTaheri/V2rayCollector', 'main', 'sub/mix')),
-    ('vpei', gh_urls('vpei/Free-Node-Merge', 'main', 'node.txt')),
-    ('rokate', gh_urls('Rokate/Proxy-Sub', 'main', 'v2ray')),
-    ('barabama', gh_urls('Barabama/FreeNodes', 'main', 'nodes/v2ray.txt')),
     ('w177', gh_urls('w1770946466/Auto_proxy', 'main', 'Long_term_subscription_num')),
 ]
 SB = os.environ.get('SB_BIN') or None
@@ -54,21 +47,29 @@ if not SB:
         SB = c
         break
 UA = {'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Karing/1.2.26'}
+# ponytail: 系统代理注册表里挂着已死的 127.0.0.1:7890，urllib 会自动读它 → 全源 URLError/Timeout；显式清空
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 SOURCES = _DYN + SOURCES
 
 def fetch_any(urls):
     last = ''
+    _t0 = time.time()
     for u in urls:
-        try:
-            req = urllib.request.Request(u, headers=UA)
-            with urllib.request.urlopen(req, timeout=9) as r:
-                t = r.read().decode('utf-8', 'replace')
-            if t and len(t.strip()) > 20:
-                return t, u
-            last = 'EMPTY'
-        except Exception as e:
-            last = e.__class__.__name__
+        for _try in range(2):
+            if time.time() - _t0 > 45:
+                raise RuntimeError(last or 'DEADLINE')
+            try:
+                req = urllib.request.Request(u, headers=UA)
+                with _OPENER.open(req, timeout=12) as r:
+                    t = r.read().decode('utf-8', 'replace')
+                if t and len(t.strip()) > 20:
+                    return t, u
+                last = 'EMPTY'
+                break
+            except Exception as e:
+                last = e.__class__.__name__
+                time.sleep(1.2)
     raise RuntimeError(last or 'FAIL')
 
 def unb64(t):
@@ -358,6 +359,10 @@ def test_node(proc, n, port):
     return n
 
 def main():
+    try:
+        sys.stdout = open(WORK + '/_refresh_out.txt', 'w', encoding='utf-8', buffering=1)
+    except Exception:
+        pass
     stats = {'sources': {}, 'mirror': {}, 'total_links': 0, 'vless': 0, 'uniq': 0,
              'tls_alive': 0, 'working': 0}
     pool, seen = [], set()
@@ -446,43 +451,44 @@ def main():
         return True
     alive = [n for n in alive if _ok(n)]
     print('testable', len(alive))
-    alive = alive[:200]
-    cfg = build_cfg(alive)
-    with open(OUT_CFG, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f)
-    xlog = open(OUT_CFG + '.err.log', 'w', encoding='utf-8', errors='replace')
-    p = subprocess.Popen([XRAY, 'run', '-c', OUT_CFG],
-                         stdout=subprocess.DEVNULL, stderr=xlog)
-    try:
-        ready = False
-        for _ in range(200):
-            try:
-                s = socket.create_connection(('127.0.0.1', 23000), timeout=1); s.close()
-                ready = True; break
-            except Exception:
-                time.sleep(0.25)
-        if not ready:
-            xlog.flush()
-            try:
-                tail = open(OUT_CFG + '.err.log', encoding='utf-8', errors='replace').read()[-800:]
-            except Exception:
-                tail = ''
-            print('XRAY NOT READY', tail.replace(chr(10), ' | ')[:800]); return
-        time.sleep(0.8)
-        with ThreadPoolExecutor(max_workers=40) as ex:
-            lat = list(ex.map(lambda i: http204(23000 + i), range(len(alive))))
-    finally:
-        p.terminate()
-        try: p.wait(timeout=5)
-        except Exception: p.kill()
-
+    alive = alive[:1300]
+    BATCH = 200
     work = []
-    for i, (n, ms) in enumerate(zip(alive, lat)):
-        if ms is None:
-            continue
-        n['ms'] = ms
-        n['port_in'] = 23000 + i
-        work.append(n)
+    for s0 in range(0, len(alive), BATCH):
+        chunk = alive[s0:s0 + BATCH]
+        cfg = build_cfg(chunk)
+        with open(OUT_CFG, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f)
+        xlog = open(OUT_CFG + '.err.log', 'w', encoding='utf-8', errors='replace')
+        p = subprocess.Popen([XRAY, 'run', '-c', OUT_CFG],
+                             stdout=subprocess.DEVNULL, stderr=xlog)
+        try:
+            ready = False
+            for _ in range(200):
+                try:
+                    s_ = socket.create_connection(('127.0.0.1', 23000), timeout=1)
+                    s_.close(); ready = True; break
+                except Exception:
+                    time.sleep(0.25)
+            if not ready:
+                xlog.flush()
+                print('XRAY NOT READY at', s0)
+                continue
+            time.sleep(0.8)
+            with ThreadPoolExecutor(max_workers=40) as ex:
+                lat = list(ex.map(lambda i: http204(23000 + i), range(len(chunk))))
+            for i, (n, ms) in enumerate(zip(chunk, lat)):
+                if ms is None:
+                    continue
+                n['ms'] = ms
+                n['port_in'] = 23000 + i
+                work.append(n)
+            print('batch %d/%d hits %d' % (s0, len(alive), len(work)))
+        finally:
+            p.terminate()
+            try: p.wait(timeout=5)
+            except Exception: p.kill()
+            xlog.close()
     work.sort(key=lambda n: n['ms'])
     if not work:
         print('NO WORKING'); return
@@ -490,7 +496,7 @@ def main():
         spd = list(ex.map(lambda n: speed(n['port_in']), work))
     for n, kbps in zip(work, spd):
         n['kbps'] = kbps
-    work = [n for n in work if n['kbps'] >= 4]
+    work = [n for n in work if n['kbps'] >= 1]
     work.sort(key=lambda n: -n['kbps'])
     stats['working'] = len(work)
     print('working', len(work), 'tested', len(alive), 'speed', [(w['kbps'], w['ms']) for w in work[:6]])
