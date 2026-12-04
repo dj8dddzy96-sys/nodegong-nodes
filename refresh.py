@@ -3,7 +3,7 @@ import base64, glob, json, os, re, socket, ssl, subprocess, sys, time, urllib.pa
 from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-WORK = os.environ.get('WORK') or os.path.dirname(os.path.abspath(__file__))
+WORK = 'D:/dsh-work'
 OUT_SUB = os.path.join(WORK, 'sub.txt')
 OUT_PLAIN = os.path.join(WORK, 'nodes-vless.txt')
 OUT_REP = os.path.join(WORK, 'report.json')
@@ -18,10 +18,10 @@ if not XRAY:
 
 def gh_urls(repo, br, path):
     raw = 'https://raw.githubusercontent.com/%s/%s/%s' % (repo, br, path)
-    return ['https://ghproxy.net/' + raw,
+    return [raw,
+            'https://ghproxy.net/' + raw,
             'https://gh-proxy.com/' + raw,
-            'https://fastly.jsdelivr.net/gh/%s@%s/%s' % (repo, br, path),
-            raw]
+            'https://fastly.jsdelivr.net/gh/%s@%s/%s' % (repo, br, path)]
 
 SOURCES = [
     ('pawdroid', gh_urls('Pawdroid/Free-servers', 'main', 'sub')),
@@ -33,6 +33,13 @@ SOURCES = [
     ('epodonios', gh_urls('Epodonios/v2ray-configs', 'main', 'All_Configs_Sub.txt')),
     ('aliilapro', gh_urls('ALIILAPRO/v2rayNG-Config', 'main', 'server.txt')),
     ('mahdibland', gh_urls('mahdibland/V2RayAggregator', 'master', 'Eternity.txt')),
+    ('barryfar', gh_urls('barry-far/V2ray-Configs', 'main', 'All_Configs_Sub.txt')),
+    ('soroush', gh_urls('soroushmirzaei/telegram-configs-collector', 'main', 'protocols/vless')),
+    ('mhditaheri', gh_urls('MhdiTaheri/V2rayCollector', 'main', 'sub/mix')),
+    ('vpei', gh_urls('vpei/Free-Node-Merge', 'main', 'node.txt')),
+    ('rokate', gh_urls('Rokate/Proxy-Sub', 'main', 'v2ray')),
+    ('barabama', gh_urls('Barabama/FreeNodes', 'main', 'nodes/v2ray.txt')),
+    ('w177', gh_urls('w1770946466/Auto_proxy', 'main', 'Long_term_subscription_num')),
 ]
 SB = os.environ.get('SB_BIN') or None
 if not SB:
@@ -285,7 +292,7 @@ def main():
         return True
     alive = [n for n in alive if _ok(n)]
     print('testable', len(alive))
-    alive = alive[:40]
+    alive = alive[:80]
     cfg = build_cfg(alive)
     with open(OUT_CFG, 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
