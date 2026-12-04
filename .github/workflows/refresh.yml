@@ -10,12 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: _xray25
+          key: xray-25.3.6
       - name: install xray 25.3.6
         run: |
-          curl -fsSL --retry 5 --retry-delay 3 -o /tmp/x.zip https://github.com/XTLS/Xray-core/releases/download/v25.3.6/Xray-linux-64.zip
-          unzip -q /tmp/x.zip -d _xray25
-          chmod +x _xray25/xray
-          ./_xray25/xray version | head -1
+          U=https://github.com/XTLS/Xray-core/releases/download/v25.3.6/Xray-linux-64.zip
+          if [ ! -x _xray25/xray ]; then
+            mkdir -p _xray25
+            curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors -o /tmp/x.zip "$U"               || curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors -o /tmp/x.zip "https://ghproxy.net/$U"               || curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors -o /tmp/x.zip "https://gh-proxy.com/$U"
+            unzip -oq /tmp/x.zip -d _xray25
+          fi
+          chmod +x _xray25/xray && ./_xray25/xray version | head -1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
