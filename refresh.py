@@ -142,7 +142,7 @@ def build_cfg(nodes, base=23000):
     return {'log': {'loglevel': 'error'}, 'inbounds': inb, 'outbounds': outb,
             'routing': {'domainStrategy': 'AsIs', 'rules': rules}}
 
-def http204(port, timeout=7.0):
+def http204(port, timeout=9.0):
     t0 = time.time()
     op = urllib.request.build_opener(urllib.request.ProxyHandler({'http': 'http://127.0.0.1:%d' % port}))
     try:
@@ -292,7 +292,7 @@ def main():
         return True
     alive = [n for n in alive if _ok(n)]
     print('testable', len(alive))
-    alive = alive[:80]
+    alive = alive[:140]
     cfg = build_cfg(alive)
     with open(OUT_CFG, 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
@@ -300,7 +300,7 @@ def main():
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         ready = False
-        for _ in range(80):
+        for _ in range(200):
             try:
                 s = socket.create_connection(('127.0.0.1', 23000), timeout=1); s.close()
                 ready = True; break
