@@ -3,7 +3,7 @@ import base64, glob, json, os, re, socket, ssl, subprocess, sys, time, urllib.pa
 from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-WORK = 'D:/dsh-work'
+WORK = os.environ.get('WORK') or ('D:/dsh-work' if os.path.isdir('D:/dsh-work') else os.path.dirname(os.path.abspath(__file__)))
 OUT_SUB = os.path.join(WORK, 'sub.txt')
 OUT_PLAIN = os.path.join(WORK, 'nodes-vless.txt')
 OUT_REP = os.path.join(WORK, 'report.json')
