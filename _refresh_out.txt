@@ -1,15 +1,15 @@
-sources {'flc0': 269, 'flc1': 261, 'flc2': 258, 'pawdroid': 7, 'ripao': 13, 'nomorewalls': 325, 'ermaozi': 20, 'pmsub': 0, 'aliilapro': 5525, 'mahdibland': 200, 'mhditaheri': 1887, 'w177': 556}
+sources {'flc0': 269, 'flc1': 261, 'flc2': 258, 'pawdroid': 6, 'ripao': 13, 'nomorewalls': 325, 'ermaozi': 20, 'pmsub': 0, 'aliilapro': 5521, 'mahdibland': 200, 'mhditaheri': 1807, 'w177': 556}
 mirror {'flc0': 'node.freeclashnode.com', 'flc1': 'node.freeclashnode.com', 'flc2': 'node.freeclashnode.com', 'pawdroid': 'raw.githubusercontent.com', 'ripao': 'raw.githubusercontent.com', 'nomorewalls': 'raw.githubusercontent.com', 'ermaozi': 'raw.githubusercontent.com', 'pmsub': 'ERR URLError', 'aliilapro': 'raw.githubusercontent.com', 'mahdibland': 'raw.githubusercontent.com', 'mhditaheri': 'raw.githubusercontent.com', 'w177': 'raw.githubusercontent.com'}
-total 9321 vless 1687 vmess 5653 trojan 115 ss 1785 uniq 5801
-tls_alive 2508
-after-quality 2265
-testable 2161
-batch 0/1300 hits 24
-batch 200/1300 hits 71
-batch 400/1300 hits 85
-batch 600/1300 hits 86
-batch 800/1300 hits 111
-batch 1000/1300 hits 250
-batch 1200/1300 hits 293
+total 9236 vless 1672 vmess 5654 trojan 111 ss 1718 uniq 5729
+tls_alive 2431
+after-quality 2189
+testable 2094
+batch 0/1300 hits 19
+batch 200/1300 hits 59
+batch 400/1300 hits 69
+batch 600/1300 hits 70
+batch 800/1300 hits 95
+batch 1000/1300 hits 238
+batch 1200/1300 hits 287
 working 0 tested 1300 speed []
 NO WORKING
